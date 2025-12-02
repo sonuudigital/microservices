@@ -465,6 +465,61 @@ services:
     networks:
       - opensearch-network
 
+  tempo:
+    image: grafana/tempo:main-64b18c0
+    container_name: tempo
+    hostname: tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./deploy/observability/grafana/tempo.yaml:/etc/tempo.yaml
+      - tempo_data:/tmp/tempo
+    expose:
+      - "14268"
+      - "3200"
+      - "4317"
+      - "4318"
+      - "9411"
+    networks:
+      - services-network
+      - observability-network
+
+  prometheus:
+    image: prom/prometheus:v3.8.0
+    container_name: prometheus
+    hostname: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/observability/prometheus.yaml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    expose:
+      - "9090"
+    networks:
+      - services-network
+      - observability-network
+
+  grafana:
+    image: grafana/grafana:12.4.0-19842126546
+    container_name: grafana
+    hostname: grafana
+    volumes:
+      - ./deploy/observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yml
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    depends_on:
+      tempo:
+        condition: service_started
+      prometheus:
+        condition: service_started
+    networks:
+      - observability-network
+
 networks:
   services-network:
   user-db-network:
@@ -476,6 +531,7 @@ networks:
   rabbitmq-network:
   mailhog-network:
   opensearch-network:
+  observability-network:
 
 volumes:
   user_db_data:
@@ -487,3 +543,6 @@ volumes:
   rabbitmq_data:
   pgadmin_data:
   opensearch_data:
+  tempo_data:
+  prometheus_data:
+  grafana_data:
