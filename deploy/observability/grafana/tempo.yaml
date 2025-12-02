@@ -1,0 +1,25 @@
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+        http:
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    compaction_window: 1h
+    max_block_bytes: 100_000_000
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /tmp/sonuudigital/tempo/wal
+    local:
+      path: /tmp/sonuudigital/tempo/blocks
