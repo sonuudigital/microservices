@@ -15,6 +15,7 @@ import (
 	"github.com/sonuudigital/microservices/api-gateway/internal/router"
 	"github.com/sonuudigital/microservices/shared/auth"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"github.com/sonuudigital/microservices/shared/observability"
 	"github.com/sonuudigital/microservices/shared/web"
 
 	"github.com/joho/godotenv"
@@ -30,6 +31,28 @@ func main() {
 	}
 
 	logger.Info("starting api-gateway")
+
+	shutdownTracer, err := observability.InitTracerProvider(context.Background(), &observability.TracerConfig{
+		ServiceName:    "api-gateway",
+		ServiceVersion: os.Getenv("VERSION"),
+		Environment:    os.Getenv("ENV"),
+		CollectorURL:   os.Getenv("TEMPO_URL"),
+		SamplingRatio:  1.0,
+		Insecure:       true,
+		Timeout:        5 * time.Second,
+	})
+	if err != nil {
+		logger.Error("failed to initialize tracer provider", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracer(ctx); err != nil {
+			logger.Error("failed to shutdown tracer provider", "error", err)
+		}
+	}()
+	logger.Info("tracer provider initialized successfully")
 
 	jwtManager := initializeJWTManager(logger)
 	rateLimiterMiddleware := initializeRateLimiterMiddleware(logger)
@@ -88,6 +111,7 @@ func verifyEnvironmentServiceURLs(logger logs.Logger) bool {
 		"REDIS_URL",
 		"COOKIE_AUTH_NAME",
 		"ENV",
+		"TEMPO_URL",
 	}
 
 	for _, envVar := range requiredEnvVars {

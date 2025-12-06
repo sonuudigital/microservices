@@ -8,6 +8,7 @@ import (
 	"github.com/sonuudigital/microservices/api-gateway/internal/middlewares"
 	"github.com/sonuudigital/microservices/shared/auth"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 type authMiddleware func(http.Handler) http.Handler
@@ -37,6 +38,7 @@ func New(logger logs.Logger, jwtManager *auth.JWTManager, rateLimiter *middlewar
 
 	var handler http.Handler = mux
 	handler = rateLimiter.Middleware(handler)
+	handler = otelhttp.NewHandler(handler, "api-gateway")
 
 	return handler, nil
 }

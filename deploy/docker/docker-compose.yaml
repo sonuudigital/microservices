@@ -3,21 +3,23 @@ services:
     container_name: api-gateway
     hostname: api-gateway
     build:
-      context: .
+      context: ../../.
       dockerfile: api-gateway/Dockerfile
     ports:
       - "${API_GATEWAY_PORT}:8080"
     volumes:
-      - ./certs:/certs:ro
+      - ../../certs:/certs:ro
     user: "${UID}:${GID}"
     environment:
       ENV: ${ENV}
+      VERSION: ${API_GATEWAY_VERSION}
       PORT: ${API_GATEWAY_PORT}
       USER_SERVICE_GRPC_URL: ${USER_SERVICE_GRPC_URL}
       PRODUCT_SERVICE_GRPC_URL: ${PRODUCT_SERVICE_GRPC_URL}
       CART_SERVICE_GRPC_URL: ${CART_SERVICE_GRPC_URL}
       ORDER_SERVICE_GRPC_URL: ${ORDER_SERVICE_GRPC_URL}
       SEARCH_SERVICE_URL: ${SEARCH_SERVICE_URL}
+      TEMPO_URL: tempo:4317
       LOG_LEVEL: ${LOG_LEVEL}
       JWT_PRIVATE_KEY_PATH: /certs/private.pem
       JWT_PUBLIC_KEY_PATH: /certs/public.pem
@@ -42,6 +44,12 @@ services:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
+      tempo:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      grafana:
+        condition: service_started
     networks:
       - services-network
       - redis-network
@@ -50,16 +58,19 @@ services:
     container_name: user-service
     hostname: user-service
     build:
-      context: .
+      context: ../../.
       dockerfile: user-service/Dockerfile
     expose:
       - "${USER_SERVICE_GRPC_PORT}"
     environment:
+      ENV: ${ENV}
+      VERSION: ${USER_SERVICE_VERSION}
       USER_SERVICE_GRPC_PORT: ${USER_SERVICE_GRPC_PORT}
       DATABASE_URL: postgres://${USER_POSTGRES_USER}:${USER_POSTGRES_PASSWORD}@user-db:5432/${USER_POSTGRES_DB}?sslmode=disable
       REDIS_URL: ${REDIS_URL}:${REDIS_PORT}
       MIGRATIONS_DIR: /migrations
       LOG_LEVEL: ${LOG_LEVEL}
+      TEMPO_URL: tempo:4317
     depends_on:
       user-db:
         condition: service_healthy
@@ -80,17 +91,20 @@ services:
     container_name: product-service
     hostname: product-service
     build:
-      context: .
+      context: ../../.
       dockerfile: product-service/Dockerfile
     expose:
       - "${PRODUCT_SERVICE_GRPC_PORT}"
     environment:
+      ENV: ${ENV}
+      VERSION: ${PRODUCT_SERVICE_VERSION}
       PRODUCT_SERVICE_GRPC_PORT: ${PRODUCT_SERVICE_GRPC_PORT}
       DATABASE_URL: postgres://${PRODUCT_POSTGRES_USER}:${PRODUCT_POSTGRES_PASSWORD}@product-db:5432/${PRODUCT_POSTGRES_DB}?sslmode=disable
       REDIS_URL: ${REDIS_URL}:${REDIS_PORT}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
       MIGRATIONS_DIR: /migrations
       LOG_LEVEL: ${LOG_LEVEL}
+      TEMPO_URL: tempo:4317
     depends_on:
       product-db:
         condition: service_healthy
@@ -98,6 +112,12 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      tempo:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      grafana:
+        condition: service_started
     healthcheck:
       test: ["CMD", "/grpc_health_probe", "-addr=:${PRODUCT_SERVICE_GRPC_PORT}", "-service=product-service"]
       interval: 10s
@@ -114,11 +134,13 @@ services:
     container_name: cart-service
     hostname: cart-service
     build:
-      context: .
+      context: ../../.
       dockerfile: cart-service/Dockerfile
     expose:
       - "${CART_SERVICE_GRPC_PORT}"
     environment:
+      ENV: ${ENV}
+      VERSION: ${CART_SERVICE_VERSION}
       CART_SERVICE_GRPC_PORT: ${CART_SERVICE_GRPC_PORT}
       DATABASE_URL: postgres://${CART_POSTGRES_USER}:${CART_POSTGRES_PASSWORD}@cart-db:5432/${CART_POSTGRES_DB}?sslmode=disable
       REDIS_URL: ${REDIS_URL}:${REDIS_PORT}
@@ -127,6 +149,7 @@ services:
       PRODUCT_SERVICE_GRPC_URL: ${PRODUCT_SERVICE_GRPC_URL}
       LOG_LEVEL: ${LOG_LEVEL}
       CART_TTL_HOURS: ${CART_TTL_HOURS}
+      TEMPO_URL: tempo:4317
     depends_on:
       cart-db:
         condition: service_healthy
@@ -152,11 +175,13 @@ services:
     container_name: order-service
     hostname: order-service
     build:
-      context: .
+      context: ../../.
       dockerfile: order-service/Dockerfile
     expose:
       - "${ORDER_SERVICE_GRPC_PORT}"
     environment:
+      ENV: ${ENV}
+      VERSION: ${ORDER_SERVICE_VERSION}
       ORDER_SERVICE_GRPC_PORT: ${ORDER_SERVICE_GRPC_PORT}
       DATABASE_URL: postgres://${ORDER_POSTGRES_USER}:${ORDER_POSTGRES_PASSWORD}@order-db:5432/${ORDER_POSTGRES_DB}?sslmode=disable
       MIGRATIONS_DIR: /migrations
@@ -165,6 +190,7 @@ services:
       USER_SERVICE_GRPC_URL: ${USER_SERVICE_GRPC_URL}
       PAYMENT_SERVICE_GRPC_URL: ${PAYMENT_SERVICE_GRPC_URL}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
+      TEMPO_URL: tempo:4317
     depends_on:
       order-db:
         condition: service_healthy
@@ -191,15 +217,18 @@ services:
     container_name: payment-service
     hostname: payment-service
     build:
-      context: .
+      context: ../../.
       dockerfile: payment-service/Dockerfile
     expose:
       - "${PAYMENT_SERVICE_GRPC_PORT}"
     environment:
+      ENV: ${ENV}
+      VERSION: ${PAYMENT_SERVICE_VERSION}
       PAYMENT_SERVICE_GRPC_PORT: ${PAYMENT_SERVICE_GRPC_PORT}
       DATABASE_URL: postgres://${PAYMENT_POSTGRES_USER}:${PAYMENT_POSTGRES_PASSWORD}@payment-db:5432/${PAYMENT_POSTGRES_DB}?sslmode=disable
       MIGRATIONS_DIR: /migrations
       LOG_LEVEL: ${LOG_LEVEL}
+      TEMPO_URL: tempo:4317
     depends_on:
       payment-db:
         condition: service_healthy
@@ -217,9 +246,11 @@ services:
     container_name: notification-service
     hostname: notification-service
     build:
-      context: .
+      context: ../../.
       dockerfile: notification-service/Dockerfile
     environment:
+      ENV: ${ENV}
+      VERSION: ${NOTIFICATION_SERVICE_VERSION}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
       SMTP_HOST: ${SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT}
@@ -227,6 +258,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
       LOG_LEVEL: ${LOG_LEVEL}
+      TEMPO_URL: tempo:4317
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -240,9 +272,11 @@ services:
     container_name: search-service
     hostname: search-service
     build:
-      context: .
+      context: ../../.
       dockerfile: search-service/Dockerfile
     environment:
+      ENV: ${ENV}
+      VERSION: ${SEARCH_SERVICE_VERSION}
       PORT: ${SEARCH_SERVICE_PORT}
       OPENSEARCH_PRODUCT_INDEX: ${OPENSEARCH_PRODUCT_INDEX}
       OPENSEARCH_ADDRESS: http://opensearch:9200
@@ -250,6 +284,7 @@ services:
       OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
       LOG_LEVEL: ${LOG_LEVEL}
+      TEMPO_URL: tempo:4317
     depends_on:
       opensearch:
         condition: service_healthy
@@ -466,19 +501,18 @@ services:
       - opensearch-network
 
   tempo:
-    image: grafana/tempo:main-64b18c0
+    image: grafana/tempo:2.6.1
     container_name: tempo
     hostname: tempo
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
-      - ./deploy/observability/grafana/tempo.yaml:/etc/tempo.yaml
+      - ../observability/grafana/tempo.yaml:/etc/tempo.yaml
       - tempo_data:/tmp/tempo
     expose:
-      - "14268"
       - "3200"
       - "4317"
       - "4318"
-      - "9411"
+      - "9095"
     networks:
       - services-network
       - observability-network
@@ -491,7 +525,7 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-lifecycle
     volumes:
-      - ./deploy/observability/prometheus.yaml:/etc/prometheus/prometheus.yml
+      - ../observability/prometheus.yaml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
     expose:
       - "9090"
@@ -500,11 +534,11 @@ services:
       - observability-network
 
   grafana:
-    image: grafana/grafana:12.4.0-19842126546
+    image: grafana/grafana:11.3.0
     container_name: grafana
     hostname: grafana
     volumes:
-      - ./deploy/observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yml
+      - ../observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yml
       - grafana_data:/var/lib/grafana
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
@@ -518,6 +552,7 @@ services:
       prometheus:
         condition: service_started
     networks:
+      - services-network
       - observability-network
 
 networks:

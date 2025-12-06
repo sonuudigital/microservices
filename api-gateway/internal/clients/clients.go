@@ -8,6 +8,7 @@ import (
 	product_categoriesv1 "github.com/sonuudigital/microservices/gen/product-categories/v1"
 	productv1 "github.com/sonuudigital/microservices/gen/product/v1"
 	userv1 "github.com/sonuudigital/microservices/gen/user/v1"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -37,27 +38,27 @@ type GRPCClient struct {
 }
 
 func NewGRPCClient(urls ClientURL) (*GRPCClient, error) {
-	userServiceClient, err := grpc.NewClient(urls.UserServiceURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	userServiceClient, err := createGRPCConn(urls.UserServiceURL)
 	if err != nil {
 		return nil, &GRPCClientError{ServiceName: "User Service", Err: err}
 	}
 
-	productServiceClient, err := grpc.NewClient(urls.ProductServiceURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	productServiceClient, err := createGRPCConn(urls.ProductServiceURL)
 	if err != nil {
 		return nil, &GRPCClientError{ServiceName: "Product Service", Err: err}
 	}
 
-	productCategoriesServiceClient, err := grpc.NewClient(urls.ProductServiceURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	productCategoriesServiceClient, err := createGRPCConn(urls.ProductServiceURL)
 	if err != nil {
 		return nil, &GRPCClientError{ServiceName: "Product Categories Service", Err: err}
 	}
 
-	cartServiceClient, err := grpc.NewClient(urls.CartServiceURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	cartServiceClient, err := createGRPCConn(urls.CartServiceURL)
 	if err != nil {
 		return nil, &GRPCClientError{ServiceName: "Cart Service", Err: err}
 	}
 
-	orderServiceClient, err := grpc.NewClient(urls.OrderServiceURL, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	orderServiceClient, err := createGRPCConn(urls.OrderServiceURL)
 	if err != nil {
 		return nil, &GRPCClientError{ServiceName: "Order Service", Err: err}
 	}
@@ -69,4 +70,11 @@ func NewGRPCClient(urls ClientURL) (*GRPCClient, error) {
 		CartServiceClient:              cartv1.NewCartServiceClient(cartServiceClient),
 		OrderServiceClient:             orderv1.NewOrderServiceClient(orderServiceClient),
 	}, nil
+}
+
+func createGRPCConn(url string) (*grpc.ClientConn, error) {
+	return grpc.NewClient(url,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
 }

@@ -23,10 +23,12 @@ import (
 	repo_postgres "github.com/sonuudigital/microservices/product-service/internal/repository/postgres"
 	"github.com/sonuudigital/microservices/shared/events/worker"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"github.com/sonuudigital/microservices/shared/observability"
 	"github.com/sonuudigital/microservices/shared/postgres"
 	"github.com/sonuudigital/microservices/shared/rabbitmq"
 	"github.com/sonuudigital/microservices/shared/web"
 	"github.com/sonuudigital/microservices/shared/web/health"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
@@ -41,6 +43,22 @@ func main() {
 	} else {
 		logger.Info("no .env file found, using environment variables")
 	}
+
+	logger.Info("starting product-service")
+
+	shutdownTracer, err := initTracerProvider()
+	if err != nil {
+		logger.Error("failed to initialize tracer provider", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracer(ctx); err != nil {
+			logger.Error("failed to shutdown tracer provider", "error", err)
+		}
+	}()
+	logger.Info("tracer provider initialized successfully")
 
 	pgDb, err := postgres.InitializePostgresDB()
 	if err != nil {
@@ -113,7 +131,9 @@ func startGRPCServer(ctx context.Context, pgDb *pgxpool.Pool, redisClient *redis
 	}
 
 	productRepo := repo_postgres.NewProductRepository(pgDb)
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+	)
 
 	categoryServer := category.New(logger, productRepo, redisClient)
 	productServer := grpc_server.NewServer(logger, productRepo, redisClient)
@@ -227,4 +247,20 @@ func getMessageRelayerConfigFromEnv() (time.Duration, int32, error) {
 	}
 
 	return pollInterval, int32(batchSize), nil
+}
+
+func initTracerProvider() (observability.TracerProviderShutdown, error) {
+	shutdownTracer, err := observability.InitTracerProvider(context.Background(), &observability.TracerConfig{
+		ServiceName:    "product-service",
+		ServiceVersion: os.Getenv("VERSION"),
+		Environment:    os.Getenv("ENV"),
+		CollectorURL:   os.Getenv("TEMPO_URL"),
+		SamplingRatio:  1.0,
+		Insecure:       true,
+		Timeout:        5 * time.Second,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return shutdownTracer, nil
 }
