@@ -13,9 +13,11 @@ import (
 	"github.com/sonuudigital/microservices/payment-service/internal/grpc/payment"
 	"github.com/sonuudigital/microservices/payment-service/internal/repository"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"github.com/sonuudigital/microservices/shared/observability"
 	"github.com/sonuudigital/microservices/shared/postgres"
 	"github.com/sonuudigital/microservices/shared/web"
 	"github.com/sonuudigital/microservices/shared/web/health"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 )
 
@@ -27,6 +29,22 @@ func main() {
 	} else {
 		logger.Info("no .env file found, using environment variables")
 	}
+
+	logger.Info("starting payment-service")
+
+	shutdownTracer, err := initTracerProvider()
+	if err != nil {
+		logger.Error("failed to initialize tracer provider", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracer(ctx); err != nil {
+			logger.Error("failed to shutdown tracer provider", "error", err)
+		}
+	}()
+	logger.Info("tracer provider initialized successfully")
 
 	pgDb, err := postgres.InitializePostgresDB()
 	if err != nil {
@@ -52,7 +70,9 @@ func startGRPCServer(logger logs.Logger, pgDb *pgxpool.Pool) {
 		os.Exit(1)
 	}
 
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+	)
 	paymentGrpcServer := payment.New(logger, repository.New(pgDb))
 	paymentv1.RegisterPaymentServiceServer(grpcServer, paymentGrpcServer)
 
@@ -70,4 +90,20 @@ func startGRPCServer(logger logs.Logger, pgDb *pgxpool.Pool) {
 	})
 
 	web.StartGRPCServerAndWaitForShutdown(context.Background(), grpcServer, lis, logger)
+}
+
+func initTracerProvider() (observability.TracerProviderShutdown, error) {
+	shutdownTracer, err := observability.InitTracerProvider(context.Background(), &observability.TracerConfig{
+		ServiceName:    "payment-service",
+		ServiceVersion: os.Getenv("VERSION"),
+		Environment:    os.Getenv("ENV"),
+		CollectorURL:   os.Getenv("TEMPO_URL"),
+		SamplingRatio:  1.0,
+		Insecure:       true,
+		Timeout:        5 * time.Second,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return shutdownTracer, nil
 }
