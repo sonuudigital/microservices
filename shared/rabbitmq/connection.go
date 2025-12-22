@@ -7,6 +7,7 @@ import (
 
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"go.opentelemetry.io/otel"
 )
 
 const (
@@ -163,7 +164,8 @@ func (cm *connectionManager) consumeMessages(ctx context.Context, consumerTag st
 				return fmt.Errorf("rabbitmq channel closed for consumer %s", consumerTag)
 			}
 			go func(delivery amqp091.Delivery) {
-				handlerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				parentCtx := otel.GetTextMapPropagator().Extract(ctx, AMQPCarrier(delivery.Headers))
+				handlerCtx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 				defer cancel()
 				handler(handlerCtx, delivery)
 			}(d)

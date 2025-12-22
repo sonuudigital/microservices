@@ -7,6 +7,7 @@ import (
 
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"go.opentelemetry.io/otel"
 )
 
 type RabbitMQ struct {
@@ -47,11 +48,14 @@ func (r *RabbitMQ) ensureFanoutExchange(name string) error {
 }
 
 func (r *RabbitMQ) publishFanoutMessage(ctx context.Context, exchange string, body []byte) error {
+	headers := amqp091.Table{}
+	otel.GetTextMapPropagator().Inject(ctx, AMQPCarrier(headers))
 	publishing := amqp091.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp091.Persistent,
 		Body:         body,
 		Timestamp:    time.Now(),
+		Headers:      headers,
 	}
 
 	return r.channel.PublishWithContext(

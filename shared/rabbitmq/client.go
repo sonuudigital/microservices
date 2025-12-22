@@ -7,6 +7,7 @@ import (
 
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/sonuudigital/microservices/shared/logs"
+	"go.opentelemetry.io/otel"
 )
 
 type Client struct {
@@ -43,11 +44,14 @@ func (c *Client) ensureExchange(name string, exchangeType ExchangeType) error {
 }
 
 func (c *Client) publishMessage(ctx context.Context, opts PublishOptions) error {
+	headers := amqp091.Table{}
+	otel.GetTextMapPropagator().Inject(ctx, AMQPCarrier(headers))
 	publishing := amqp091.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp091.Persistent,
 		Body:         opts.Body,
 		Timestamp:    time.Now(),
+		Headers:      headers,
 	}
 
 	return c.channel.PublishWithContext(
