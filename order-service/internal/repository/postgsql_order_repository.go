@@ -10,6 +10,8 @@ import (
 	cartv1 "github.com/sonuudigital/microservices/gen/cart/v1"
 	orderv1 "github.com/sonuudigital/microservices/gen/order/v1"
 	"github.com/sonuudigital/microservices/shared/events"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -48,54 +50,87 @@ func (s *PostgreSQLOrderRepository) execTx(ctx context.Context, fn func(*Queries
 func (s *PostgreSQLOrderRepository) CreateOrder(ctx context.Context, userID, userEmail string, totalAmount float64, products []*cartv1.CartProduct) (*orderv1.Order, error) {
 	var createdOrder *orderv1.Order
 	err := s.execTx(ctx, func(q *Queries) error {
-		userUUID, err := mapStringToPgUUID(userID)
+		dbOrder, err := s.createOrderInDB(ctx, q, userID, totalAmount)
 		if err != nil {
 			return err
 		}
 
-		pgTotalAmount, err := mapFloatToPgNumeric(totalAmount)
+		if err := s.createOrderOutboxEvent(ctx, q, dbOrder, userEmail, products); err != nil {
+			return err
+		}
+
+		grpcOrder, err := s.getGRPCOrderWithStatus(ctx, q, dbOrder)
 		if err != nil {
 			return err
 		}
 
-		dbOrder, err := q.CreateOrder(ctx, CreateOrderParams{
-			UserID:      userUUID,
-			TotalAmount: pgTotalAmount,
-		})
-		if err != nil {
-			return fmt.Errorf("failed to create order: %w", err)
-		}
-
-		encodedEvent, err := generateOrderCreatedEventPayload(dbOrder.ID.String(), dbOrder.UserID.String(), userEmail, products)
-
-		err = q.CreateOutboxEvent(ctx, CreateOutboxEventParams{
-			AggregateID: dbOrder.ID,
-			EventName:   orderCreatedEventName,
-			Payload:     encodedEvent,
-		})
-		if err != nil {
-			return fmt.Errorf("failed to create outbox event: %w", err)
-		}
-
-		orderStatus, err := q.GetOrderStatusByName(ctx, "CREATED")
-		if err != nil {
-			return fmt.Errorf("failed to get CREATED status: %w", err)
-		}
-
-		grpcOrderResponse, err := mapRepositoryToGRPC(&dbOrder, orderStatus.Name)
-		if err != nil {
-			return fmt.Errorf("failed to map order to gRPC model: %w", err)
-		}
-
-		createdOrder = grpcOrderResponse
-
+		createdOrder = grpcOrder
 		return nil
 	})
 	if err != nil {
 		return nil, err
-	} else {
-		return createdOrder, nil
 	}
+	return createdOrder, nil
+}
+
+func (s *PostgreSQLOrderRepository) createOrderInDB(ctx context.Context, q *Queries, userID string, totalAmount float64) (*Order, error) {
+	userUUID, err := mapStringToPgUUID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	pgTotalAmount, err := mapFloatToPgNumeric(totalAmount)
+	if err != nil {
+		return nil, err
+	}
+
+	dbOrder, err := q.CreateOrder(ctx, CreateOrderParams{
+		UserID:      userUUID,
+		TotalAmount: pgTotalAmount,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create order: %w", err)
+	}
+
+	return &dbOrder, nil
+}
+
+func (s *PostgreSQLOrderRepository) createOrderOutboxEvent(ctx context.Context, q *Queries, dbOrder *Order, userEmail string, products []*cartv1.CartProduct) error {
+	encodedEvent, err := generateOrderCreatedEventPayload(dbOrder.ID.String(), dbOrder.UserID.String(), userEmail, products)
+	if err != nil {
+		return fmt.Errorf("failed to generate order created event payload: %w", err)
+	}
+
+	traceContext, err := generateTraceContext(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to generate trace context: %w", err)
+	}
+
+	err = q.CreateOutboxEvent(ctx, CreateOutboxEventParams{
+		AggregateID:  dbOrder.ID,
+		EventName:    orderCreatedEventName,
+		Payload:      encodedEvent,
+		TraceContext: traceContext,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create outbox event: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgreSQLOrderRepository) getGRPCOrderWithStatus(ctx context.Context, q *Queries, dbOrder *Order) (*orderv1.Order, error) {
+	orderStatus, err := q.GetOrderStatusByName(ctx, "CREATED")
+	if err != nil {
+		return nil, fmt.Errorf("failed to get CREATED status: %w", err)
+	}
+
+	grpcOrder, err := mapRepositoryToGRPC(dbOrder, orderStatus.Name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to map order to gRPC model: %w", err)
+	}
+
+	return grpcOrder, nil
 }
 
 func (s *PostgreSQLOrderRepository) CancelOrder(ctx context.Context, orderID string) error {
@@ -148,6 +183,12 @@ func generateOrderCreatedEventPayload(orderID, userID, userEmail string, product
 	}
 
 	return encodedEvent, nil
+}
+
+func generateTraceContext(ctx context.Context) ([]byte, error) {
+	headers := make(map[string]string)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(headers))
+	return json.Marshal(headers)
 }
 
 func mapStringToPgUUID(value string) (pgtype.UUID, error) {

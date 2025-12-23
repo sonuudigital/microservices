@@ -3,10 +3,13 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sonuudigital/microservices/shared/events"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 const (
@@ -61,10 +64,16 @@ func (r *PostgreSQLOrderCreatedConsumerRepository) UpdateStockBatch(ctx context.
 
 	expectedRows := int64(len(event.Products))
 	if rowsAffected != expectedRows && createOutboxEventOnFailure {
+		traceContext, err := generateTraceContext(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("failed to generate trace context: %w", err)
+		}
+
 		if err = q.CreateOutboxEvent(ctx, CreateOutboxEventParams{
-			AggregateID: orderUUID,
-			EventName:   outboxEventName,
-			Payload:     outboxEventPayload,
+			AggregateID:  orderUUID,
+			EventName:    outboxEventName,
+			Payload:      outboxEventPayload,
+			TraceContext: traceContext,
 		}); err != nil {
 			return 0, err
 		}
@@ -90,4 +99,10 @@ func parseOrderID(orderID string) (pgtype.UUID, error) {
 		return pgtype.UUID{}, err
 	}
 	return orderUUID, nil
+}
+
+func generateTraceContext(ctx context.Context) ([]byte, error) {
+	headers := make(map[string]string)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(headers))
+	return json.Marshal(headers)
 }

@@ -1,6 +1,6 @@
 -- name: CreateOutboxEvent :exec
-INSERT INTO outbox_events (aggregate_id, event_name, payload)
-VALUES ($1, $2, $3);
+INSERT INTO outbox_events (aggregate_id, event_name, payload, trace_context)
+VALUES ($1, $2, $3, $4);
 
 -- name: UpdateOutboxEventStatus :exec
 UPDATE outbox_events

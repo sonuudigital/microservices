@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS outbox_events (
     aggregate_id UUID NOT NULL,
     event_name VARCHAR(150) NOT NULL,
     payload JSONB NOT NULL,
+    trace_context JSONB NULL,
     status outbox_event_status DEFAULT 'UNPUBLISHED' NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     published_at TIMESTAMP WITH TIME ZONE NULL

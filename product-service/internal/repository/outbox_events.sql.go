@@ -12,23 +12,29 @@ import (
 )
 
 const createOutboxEvent = `-- name: CreateOutboxEvent :exec
-INSERT INTO outbox_events (aggregate_id, event_name, payload)
-VALUES ($1, $2, $3)
+INSERT INTO outbox_events (aggregate_id, event_name, payload, trace_context)
+VALUES ($1, $2, $3, $4)
 `
 
 type CreateOutboxEventParams struct {
-	AggregateID pgtype.UUID `json:"aggregateId"`
-	EventName   string      `json:"eventName"`
-	Payload     []byte      `json:"payload"`
+	AggregateID  pgtype.UUID `json:"aggregateId"`
+	EventName    string      `json:"eventName"`
+	Payload      []byte      `json:"payload"`
+	TraceContext []byte      `json:"traceContext"`
 }
 
 func (q *Queries) CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) error {
-	_, err := q.db.Exec(ctx, createOutboxEvent, arg.AggregateID, arg.EventName, arg.Payload)
+	_, err := q.db.Exec(ctx, createOutboxEvent,
+		arg.AggregateID,
+		arg.EventName,
+		arg.Payload,
+		arg.TraceContext,
+	)
 	return err
 }
 
 const getUnpublishedOutboxEvents = `-- name: GetUnpublishedOutboxEvents :many
-SELECT id, aggregate_id, event_name, payload, status, created_at, published_at
+SELECT id, aggregate_id, event_name, payload, trace_context, status, created_at, published_at
 FROM outbox_events
 WHERE status = 'UNPUBLISHED'
 ORDER BY created_at ASC
@@ -49,6 +55,7 @@ func (q *Queries) GetUnpublishedOutboxEvents(ctx context.Context, limit int32) (
 			&i.AggregateID,
 			&i.EventName,
 			&i.Payload,
+			&i.TraceContext,
 			&i.Status,
 			&i.CreatedAt,
 			&i.PublishedAt,

@@ -8,6 +8,9 @@ import (
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/sonuudigital/microservices/shared/logs"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type RabbitMQ struct {
@@ -50,6 +53,18 @@ func (r *RabbitMQ) ensureFanoutExchange(name string) error {
 func (r *RabbitMQ) publishFanoutMessage(ctx context.Context, exchange string, body []byte) error {
 	headers := amqp091.Table{}
 	otel.GetTextMapPropagator().Inject(ctx, AMQPCarrier(headers))
+
+	tracer := otel.Tracer("shared/rabbitmq")
+	ctx, span := tracer.Start(ctx, "amqp.publish_fanout "+exchange,
+		trace.WithAttributes(
+			attribute.String("messaging.system", "rabbitmq"),
+			attribute.String("messaging.operation", "publish"),
+			attribute.String("messaging.destination", exchange),
+			attribute.String("messaging.destination_kind", "topic"),
+		),
+	)
+	defer span.End()
+
 	publishing := amqp091.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp091.Persistent,
@@ -58,7 +73,7 @@ func (r *RabbitMQ) publishFanoutMessage(ctx context.Context, exchange string, bo
 		Headers:      headers,
 	}
 
-	return r.channel.PublishWithContext(
+	err := r.channel.PublishWithContext(
 		ctx,
 		exchange,
 		"",
@@ -66,6 +81,13 @@ func (r *RabbitMQ) publishFanoutMessage(ctx context.Context, exchange string, bo
 		false,
 		publishing,
 	)
+
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+
+	return err
 }
 
 func (r *RabbitMQ) Subscribe(ctx context.Context, exchange, queueName, consumerTag string, handler func(ctx context.Context, d amqp091.Delivery)) error {

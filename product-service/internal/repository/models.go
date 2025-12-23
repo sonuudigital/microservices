@@ -54,13 +54,14 @@ func (ns NullOutboxEventStatus) Value() (driver.Value, error) {
 }
 
 type OutboxEvent struct {
-	ID          pgtype.UUID        `json:"id"`
-	AggregateID pgtype.UUID        `json:"aggregateId"`
-	EventName   string             `json:"eventName"`
-	Payload     []byte             `json:"payload"`
-	Status      OutboxEventStatus  `json:"status"`
-	CreatedAt   pgtype.Timestamptz `json:"createdAt"`
-	PublishedAt pgtype.Timestamptz `json:"publishedAt"`
+	ID           pgtype.UUID        `json:"id"`
+	AggregateID  pgtype.UUID        `json:"aggregateId"`
+	EventName    string             `json:"eventName"`
+	Payload      []byte             `json:"payload"`
+	TraceContext []byte             `json:"traceContext"`
+	Status       OutboxEventStatus  `json:"status"`
+	CreatedAt    pgtype.Timestamptz `json:"createdAt"`
+	PublishedAt  pgtype.Timestamptz `json:"publishedAt"`
 }
 
 type ProcessedEvent struct {

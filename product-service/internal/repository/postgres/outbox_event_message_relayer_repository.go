@@ -27,11 +27,12 @@ func (r *OutboxEventMessageRelayerRepository) GetUnpublishedOutboxEvents(ctx con
 	var result []events.OutboxEvent
 	for _, oe := range outboxEvents {
 		result = append(result, events.OutboxEvent{
-			ID:          oe.ID.String(),
-			AggregateID: oe.AggregateID.String(),
-			EventName:   oe.EventName,
-			Payload:     oe.Payload,
-			Status:      oe.Status,
+			ID:           oe.ID.String(),
+			AggregateID:  oe.AggregateID.String(),
+			EventName:    oe.EventName,
+			Payload:      oe.Payload,
+			TraceContext: oe.TraceContext,
+			Status:       oe.Status,
 		})
 	}
 

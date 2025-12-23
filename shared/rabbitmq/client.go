@@ -8,6 +8,9 @@ import (
 	"github.com/rabbitmq/amqp091-go"
 	"github.com/sonuudigital/microservices/shared/logs"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Client struct {
@@ -46,6 +49,18 @@ func (c *Client) ensureExchange(name string, exchangeType ExchangeType) error {
 func (c *Client) publishMessage(ctx context.Context, opts PublishOptions) error {
 	headers := amqp091.Table{}
 	otel.GetTextMapPropagator().Inject(ctx, AMQPCarrier(headers))
+
+	tracer := otel.Tracer("shared/rabbitmq")
+	ctx, span := tracer.Start(ctx, "amqp.publish "+opts.Exchange,
+		trace.WithAttributes(
+			attribute.String("messaging.system", "rabbitmq"),
+			attribute.String("messaging.operation", "publish"),
+			attribute.String("messaging.destination", opts.Exchange),
+			attribute.String("messaging.rabbitmq.routing_key", opts.RoutingKey),
+		),
+	)
+	defer span.End()
+
 	publishing := amqp091.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp091.Persistent,
@@ -54,7 +69,7 @@ func (c *Client) publishMessage(ctx context.Context, opts PublishOptions) error 
 		Headers:      headers,
 	}
 
-	return c.channel.PublishWithContext(
+	err := c.channel.PublishWithContext(
 		ctx,
 		opts.Exchange,
 		opts.RoutingKey,
@@ -62,6 +77,13 @@ func (c *Client) publishMessage(ctx context.Context, opts PublishOptions) error 
 		false,
 		publishing,
 	)
+
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+
+	return err
 }
 
 func (c *Client) Subscribe(ctx context.Context, opts SubscribeOptions) error {

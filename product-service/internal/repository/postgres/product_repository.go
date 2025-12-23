@@ -9,6 +9,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sonuudigital/microservices/product-service/internal/repository"
 	"github.com/sonuudigital/microservices/shared/events"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+)
+
+const (
+	generateTraceContextErr = "failed to generate trace context: %w"
 )
 
 type ProductRepository struct {
@@ -34,8 +40,12 @@ func (r *ProductRepository) CreateProduct(ctx context.Context, arg repository.Cr
 		if err != nil {
 			return repository.Product{}, err
 		}
+		traceContext, err := r.generateTraceContext(ctx)
+		if err != nil {
+			return repository.Product{}, fmt.Errorf(generateTraceContextErr, err)
+		}
 
-		if err := r.addOutboxEvent(ctx, q, product.ID, events.ProductCreatedEventName, payload); err != nil {
+		if err := r.addOutboxEvent(ctx, q, product.ID, events.ProductCreatedEventName, payload, traceContext); err != nil {
 			return repository.Product{}, err
 		}
 
@@ -54,8 +64,12 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, arg repository.Up
 		if err != nil {
 			return repository.Product{}, err
 		}
+		traceContext, err := r.generateTraceContext(ctx)
+		if err != nil {
+			return repository.Product{}, fmt.Errorf(generateTraceContextErr, err)
+		}
 
-		if err := r.addOutboxEvent(ctx, q, product.ID, events.ProductUpdatedEventName, payload); err != nil {
+		if err := r.addOutboxEvent(ctx, q, product.ID, events.ProductUpdatedEventName, payload, traceContext); err != nil {
 			return repository.Product{}, err
 		}
 
@@ -75,8 +89,12 @@ func (r *ProductRepository) DeleteProduct(ctx context.Context, id pgtype.UUID) e
 		if err != nil {
 			return fmt.Errorf("failed to marshal delete product payload: %w", err)
 		}
+		traceContext, err := r.generateTraceContext(ctx)
+		if err != nil {
+			return fmt.Errorf(generateTraceContextErr, err)
+		}
 
-		return r.addOutboxEvent(ctx, q, id, events.ProductDeletedEventName, payload)
+		return r.addOutboxEvent(ctx, q, id, events.ProductDeletedEventName, payload, traceContext)
 	})
 }
 
@@ -117,11 +135,12 @@ func (r *ProductRepository) withTx(ctx context.Context, fn func(q *repository.Qu
 	return tx.Commit(ctx)
 }
 
-func (r *ProductRepository) addOutboxEvent(ctx context.Context, q *repository.Queries, aggregateID pgtype.UUID, eventName string, payload []byte) error {
+func (r *ProductRepository) addOutboxEvent(ctx context.Context, q *repository.Queries, aggregateID pgtype.UUID, eventName string, payload, traceContxt []byte) error {
 	return q.CreateOutboxEvent(ctx, repository.CreateOutboxEventParams{
-		AggregateID: aggregateID,
-		EventName:   eventName,
-		Payload:     payload,
+		AggregateID:  aggregateID,
+		EventName:    eventName,
+		Payload:      payload,
+		TraceContext: traceContxt,
 	})
 }
 
@@ -145,4 +164,10 @@ func (r *ProductRepository) productToPayload(p repository.Product) ([]byte, erro
 	}
 
 	return json.Marshal(event)
+}
+
+func (r *ProductRepository) generateTraceContext(ctx context.Context) ([]byte, error) {
+	traceContext := make(map[string]string)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(traceContext))
+	return json.Marshal(traceContext)
 }

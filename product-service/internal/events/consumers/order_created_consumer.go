@@ -15,6 +15,9 @@ import (
 	"github.com/sonuudigital/microservices/shared/events"
 	"github.com/sonuudigital/microservices/shared/logs"
 	"github.com/sonuudigital/microservices/shared/rabbitmq"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -50,6 +53,19 @@ func (occ *OrderCreatedConsumer) Start(ctx context.Context) error {
 }
 
 func (occ *OrderCreatedConsumer) handleOrderCreatedEvent(ctx context.Context, d amqp091.Delivery) {
+	tracer := otel.Tracer("product-service")
+	ctx, span := tracer.Start(ctx, "handle_order_created_event",
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "rabbitmq"),
+			attribute.String("messaging.operation", "process"),
+			attribute.String("messaging.destination", exchangeName),
+			attribute.String("messaging.message_id", d.MessageId),
+			attribute.String("messaging.rabbitmq.routing_key", d.RoutingKey),
+		),
+	)
+	defer span.End()
+
 	orderCreatedEvent, err := occ.unmarshalEvent(d.Body)
 	if err != nil {
 		occ.logger.Error("failed to unmarshal OrderCreatedEvent", "error", err)
