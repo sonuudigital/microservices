@@ -587,8 +587,36 @@ services:
         condition: service_started
       prometheus:
         condition: service_started
+      loki:
+        condition: service_started
     networks:
       - services-network
+      - observability-network
+
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: loki
+    hostname: loki
+    command: -config.file=/etc/loki/local-config.yaml
+    expose:
+      - "3100"
+    volumes:
+      - loki_data:/loki
+    networks:
+      - observability-network
+
+  promtail:
+    image: grafana/promtail:3.3.2
+    container_name: promtail
+    hostname: promtail
+    volumes:
+      - ../observability/grafana/promtail.yaml:/etc/promtail/config.yaml
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: -config.file=/etc/promtail/config.yaml
+    depends_on:
+      loki:
+        condition: service_started
+    networks:
       - observability-network
 
 networks:
@@ -617,3 +645,4 @@ volumes:
   tempo_data:
   prometheus_data:
   grafana_data:
+  loki_data:

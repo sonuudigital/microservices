@@ -29,12 +29,13 @@ func (h *OrderHandler) CreateOrderHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	order, err := h.orderClient.CreateOrder(r.Context(), &orderv1.CreateOrderRequest{
+	ctx := r.Context()
+	order, err := h.orderClient.CreateOrder(ctx, &orderv1.CreateOrderRequest{
 		UserId: claims.Subject,
 	})
 	if err != nil {
 		st, _ := status.FromError(err)
-		h.logger.Error("failed to create order via grpc", "error", st.Message())
+		h.logger.WithTraceContext(ctx).Error("failed to create order via grpc", "error", st.Message())
 		web.RespondWithGRPCError(w, r, st, h.logger)
 		return
 	}

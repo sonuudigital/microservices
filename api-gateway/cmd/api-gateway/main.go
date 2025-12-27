@@ -49,7 +49,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdownTracer(ctx); err != nil {
-			logger.Error("failed to shutdown tracer provider", "error", err)
+			logger.WithTraceContext(ctx).Error("failed to shutdown tracer provider", "error", err)
 		}
 	}()
 	logger.Info("tracer provider initialized successfully")

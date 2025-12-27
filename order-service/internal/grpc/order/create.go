@@ -33,7 +33,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 
 	gRPCOrder, err := s.repository.CreateOrder(ctx, req.UserId, userEmail, cart.TotalPrice, cart.Products)
 	if err != nil {
-		s.logger.Error(
+		s.logger.WithTraceContext(ctx).Error(
 			"failed to create order and outbox event",
 			"error", err,
 			"userId", req.UserId,
@@ -42,7 +42,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 		return nil, status.Errorf(codes.Internal, "failed to create order: %v", err)
 	}
 
-	s.logger.Debug(
+	s.logger.WithTraceContext(ctx).Debug(
 		"order created and outbox event recorded",
 		"orderId", gRPCOrder.Id,
 		"userId", gRPCOrder.UserId,
@@ -51,7 +51,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 
 	payment, err := s.processPayment(ctx, gRPCOrder.Id, req.UserId, cart.TotalPrice)
 	if err != nil {
-		s.logger.Error(
+		s.logger.WithTraceContext(ctx).Error(
 			"order created but payment processing failed",
 			"error", err,
 			"orderId", gRPCOrder.Id,
@@ -60,13 +60,13 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 		)
 
 		if err := s.repository.CancelOrder(ctx, gRPCOrder.Id); err != nil {
-			s.logger.Error(
+			s.logger.WithTraceContext(ctx).Error(
 				"failed to cancel order after payment failure",
 				"error", err,
 				"orderId", gRPCOrder.Id,
 			)
 		} else {
-			s.logger.Info(
+			s.logger.WithTraceContext(ctx).Info(
 				"order cancelled successfully after payment failure",
 				"orderId", gRPCOrder.Id,
 			)
@@ -75,7 +75,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 		return nil, err
 	}
 
-	s.logger.Info(
+	s.logger.WithTraceContext(ctx).Info(
 		"order created successfully with payment processed",
 		"orderId", gRPCOrder.Id,
 		"userId", gRPCOrder.UserId,
@@ -88,7 +88,7 @@ func (s *Server) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReques
 }
 
 func (s *Server) getCart(ctx context.Context, userID string) (*cartv1.GetCartResponse, error) {
-	s.logger.Debug("fetching cart for user", "userId", userID)
+	s.logger.WithTraceContext(ctx).Debug("fetching cart for user", "userId", userID)
 
 	cart, err := s.clients.CartServiceClient.GetCart(ctx, &cartv1.GetCartRequest{
 		UserId: userID,
@@ -113,7 +113,7 @@ func (s *Server) getCart(ctx context.Context, userID string) (*cartv1.GetCartRes
 		return nil, status.Errorf(codes.FailedPrecondition, "cannot create order: invalid cart total price %.2f", cart.TotalPrice)
 	}
 
-	s.logger.Debug(
+	s.logger.WithTraceContext(ctx).Debug(
 		"Fetched cart for user",
 		"userId", userID,
 		"cartId", cart.Id,
@@ -125,7 +125,7 @@ func (s *Server) getCart(ctx context.Context, userID string) (*cartv1.GetCartRes
 }
 
 func (s *Server) getUserEmail(ctx context.Context, userID string) (string, error) {
-	s.logger.Debug("fetching user email", "userId", userID)
+	s.logger.WithTraceContext(ctx).Debug("fetching user email", "userId", userID)
 
 	user, err := s.clients.UserServiceClient.GetUserByID(ctx, &userv1.GetUserByIDRequest{
 		Id: userID,
@@ -142,7 +142,7 @@ func (s *Server) getUserEmail(ctx context.Context, userID string) (string, error
 		}
 	}
 
-	s.logger.Debug(
+	s.logger.WithTraceContext(ctx).Debug(
 		"fetched user email",
 		"userId", userID,
 		"email", user.Email,
@@ -171,7 +171,7 @@ func (s *Server) processPayment(ctx context.Context, orderID, userID string, amo
 		}
 	}
 
-	s.logger.Debug(
+	s.logger.WithTraceContext(ctx).Debug(
 		"Payment processed",
 		"paymentId", payment.Id,
 		"orderId", payment.OrderId,

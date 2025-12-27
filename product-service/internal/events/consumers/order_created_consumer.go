@@ -68,7 +68,7 @@ func (occ *OrderCreatedConsumer) handleOrderCreatedEvent(ctx context.Context, d 
 
 	orderCreatedEvent, err := occ.unmarshalEvent(d.Body)
 	if err != nil {
-		occ.logger.Error("failed to unmarshal OrderCreatedEvent", "error", err)
+		occ.logger.WithTraceContext(ctx).Error("failed to unmarshal OrderCreatedEvent", "error", err)
 		d.Nack(false, false)
 		return
 	}
@@ -77,7 +77,7 @@ func (occ *OrderCreatedConsumer) handleOrderCreatedEvent(ctx context.Context, d 
 		return
 	}
 
-	occ.logger.Debug(
+	occ.logger.WithTraceContext(ctx).Debug(
 		"received OrderCreatedEvent",
 		"orderId", orderCreatedEvent.OrderID,
 		"userId", orderCreatedEvent.UserID,
@@ -89,14 +89,14 @@ func (occ *OrderCreatedConsumer) handleOrderCreatedEvent(ctx context.Context, d 
 		Products: orderCreatedEvent.Products,
 	})
 	if err != nil {
-		occ.logger.Error("failed to marshal StockUpdateFailedEvent", "error", err, "orderId", orderCreatedEvent.OrderID)
+		occ.logger.WithTraceContext(ctx).Error("failed to marshal StockUpdateFailedEvent", "error", err, "orderId", orderCreatedEvent.OrderID)
 		d.Nack(false, false)
 		return
 	}
 
 	rowsAffected, err := occ.repo.UpdateStockBatch(ctx, orderCreatedEvent, true, stockUpdateFailedEventName, stockUpdateFailedEventData)
 	if err != nil {
-		occ.logger.Error("failed to update stock batch transactionally", "error", err, "orderId", orderCreatedEvent.OrderID)
+		occ.logger.WithTraceContext(ctx).Error("failed to update stock batch transactionally", "error", err, "orderId", orderCreatedEvent.OrderID)
 		d.Nack(false, true)
 		return
 	}
@@ -107,7 +107,7 @@ func (occ *OrderCreatedConsumer) handleOrderCreatedEvent(ctx context.Context, d 
 
 	go occ.invalidateCacheForUpdatedProducts(orderCreatedEvent.Products)
 
-	occ.logger.Info(
+	occ.logger.WithTraceContext(ctx).Info(
 		"successfully updated stock for products in order",
 		"orderId", orderCreatedEvent.OrderID,
 		"productsCount", len(orderCreatedEvent.Products),
@@ -127,12 +127,12 @@ func (occ *OrderCreatedConsumer) unmarshalEvent(body []byte) (*events.OrderCreat
 func (occ *OrderCreatedConsumer) shouldSkipProcessing(ctx context.Context, orderID string, d amqp091.Delivery) bool {
 	processed, err := occ.isEventProcessed(ctx, orderID, exchangeName)
 	if err != nil {
-		occ.logger.Error("failed to check if event is already processed", "error", err, "orderId", orderID)
+		occ.logger.WithTraceContext(ctx).Error("failed to check if event is already processed", "error", err, "orderId", orderID)
 		d.Nack(false, true)
 		return true
 	}
 	if processed {
-		occ.logger.Info("event already processed, acknowledging without reprocessing", "orderId", orderID)
+		occ.logger.WithTraceContext(ctx).Info("event already processed, acknowledging without reprocessing", "orderId", orderID)
 		d.Ack(false)
 		return true
 	}
@@ -163,7 +163,7 @@ func (occ *OrderCreatedConsumer) isEventProcessed(ctx context.Context, aggregate
 func (occ *OrderCreatedConsumer) validateStockUpdate(event *events.OrderCreatedEvent, rowsAffected int64, d amqp091.Delivery) bool {
 	expectedRows := int64(len(event.Products))
 	if rowsAffected != expectedRows {
-		occ.logger.Error(
+		occ.logger.WithTraceContext(context.Background()).Error(
 			"stock update affected unexpected number of rows - some products might not exist or have insufficient stock",
 			"expected", expectedRows,
 			"actual", rowsAffected,
@@ -191,8 +191,8 @@ func (occ *OrderCreatedConsumer) invalidateCacheForUpdatedProducts(products []ev
 	}
 
 	if _, err := pipe.Exec(ctx); err != nil {
-		occ.logger.Warn("failed to invalidate cache for products", "error", err, "productIDs", productIDs)
+		occ.logger.WithTraceContext(ctx).Warn("failed to invalidate cache for products", "error", err, "productIDs", productIDs)
 	} else {
-		occ.logger.Debug("cache invalidated for products", "productIDs", productIDs)
+		occ.logger.WithTraceContext(ctx).Debug("cache invalidated for products", "productIDs", productIDs)
 	}
 }

@@ -50,9 +50,10 @@ func (rl *RateLimiterMiddleware) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		ctx := r.Context()
 		identifier, clientHaveClaims, err := rl.getUserClaimsOrIPAddress(r)
 		if err != nil {
-			rl.logger.Error("could not parse IP from remote address", "error", err)
+			rl.logger.WithTraceContext(ctx).Error("could not parse IP from remote address", "error", err)
 			web.RespondWithError(w, rl.logger, r, http.StatusInternalServerError,
 				"Internal Server Error", "Could not process request.")
 			return
@@ -68,7 +69,7 @@ func (rl *RateLimiterMiddleware) Middleware(next http.Handler) http.Handler {
 
 		res, err := rl.limiter.Allow(r.Context(), identifier, limit)
 		if err != nil {
-			rl.logger.Error("could not check rate limit", "error", err)
+			rl.logger.WithTraceContext(ctx).Error("could not check rate limit", "error", err)
 			web.RespondWithError(w, rl.logger, r, http.StatusInternalServerError,
 				"Internal Server Error", "Could not process request.")
 			return
