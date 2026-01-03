@@ -13,7 +13,7 @@ import (
 
 type authMiddleware func(http.Handler) http.Handler
 
-func New(logger logs.Logger, jwtManager *auth.JWTManager, rateLimiter *middlewares.RateLimiterMiddleware, clients *clients.GRPCClient, searchHandler http.Handler) (http.Handler, error) {
+func New(logger logs.Logger, jwtManager *auth.JWTManager, rateLimiter *middlewares.RateLimiterMiddleware, clients *clients.GRPCClient, searchHandler http.Handler, metricHandler http.Handler) (http.Handler, error) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -35,6 +35,7 @@ func New(logger logs.Logger, jwtManager *auth.JWTManager, rateLimiter *middlewar
 	configCartRoutes(mux, cartHandler, authMw)
 	configOrderRoutes(mux, orderHandler, authMw)
 	configSearchRoutes(mux, searchHandler)
+	configMetricsRoute(mux, metricHandler)
 
 	var handler http.Handler = mux
 	handler = rateLimiter.Middleware(handler)
@@ -80,4 +81,8 @@ func configOrderRoutes(mux *http.ServeMux, orderHandler *handlers.OrderHandler, 
 
 func configSearchRoutes(mux *http.ServeMux, searchHandler http.Handler) {
 	mux.Handle("GET /api/search/products", searchHandler)
+}
+
+func configMetricsRoute(mux *http.ServeMux, metricHandler http.Handler) {
+	mux.Handle("GET /metrics", metricHandler)
 }

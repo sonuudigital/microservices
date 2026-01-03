@@ -32,7 +32,7 @@ func main() {
 
 	logger.Info("starting api-gateway")
 
-	shutdownTracer, err := observability.InitTracerProvider(context.Background(), &observability.TracerConfig{
+	traceConfig := &observability.TracerConfig{
 		ServiceName:    "api-gateway",
 		ServiceVersion: os.Getenv("VERSION"),
 		Environment:    os.Getenv("ENV"),
@@ -40,7 +40,8 @@ func main() {
 		SamplingRatio:  1.0,
 		Insecure:       true,
 		Timeout:        5 * time.Second,
-	})
+	}
+	shutdownTracer, err := observability.InitTracerProvider(context.Background(), traceConfig)
 	if err != nil {
 		logger.Error("failed to initialize tracer provider", "error", err)
 		os.Exit(1)
@@ -53,6 +54,20 @@ func main() {
 		}
 	}()
 	logger.Info("tracer provider initialized successfully")
+
+	metricHandler, meterProviderShutdown, err := observability.InitMeterProvider(context.Background(), traceConfig)
+	if err != nil {
+		logger.Error("failed to initialize meter provider", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := meterProviderShutdown(ctx); err != nil {
+			logger.WithTraceContext(ctx).Error("failed to shutdown meter provider", "error", err)
+		}
+	}()
+	logger.Info("meter provider initialized successfully")
 
 	jwtManager := initializeJWTManager(logger)
 	rateLimiterMiddleware := initializeRateLimiterMiddleware(logger)
@@ -84,7 +99,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	handler, err := router.New(logger, jwtManager, rateLimiterMiddleware, clients, searchHandler)
+	handler, err := router.New(logger, jwtManager, rateLimiterMiddleware, clients, searchHandler, metricHandler)
 	if err != nil {
 		logger.Error("failed to configure routes", "error", err)
 		os.Exit(1)
